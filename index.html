@@ -466,6 +466,7 @@
             flight.load_file(event.target.result, file_name);
             active_flight = flight;
             active_flight.process_flight_info();
+            active_flight.process_flight_score();
 
             var new_flight_data = {};
             new_flight_data = active_flight.flight_info;
