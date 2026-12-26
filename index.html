@@ -67,7 +67,18 @@
             <canvas id="nb_flight_per_site"></canvas>
 
             <!-- Chart.js container -->
-            <canvas id="distance_chart"></canvas>
+            <div id="performance_chart_card">
+                <div id="performance_chart_header">
+                    <span id="performance_chart_title">Performance des vols — Score (0–100)</span>
+                    <div class="chart-mode-switch" role="group" aria-label="Mode du graphique">
+                        <button type="button" class="chart-mode-btn active" data-mode="score">Score</button>
+                        <button type="button" class="chart-mode-btn" data-mode="physical">Physique</button>
+                    </div>
+                </div>
+                <div id="performance_chart_canvas_wrap">
+                    <canvas id="distance_chart"></canvas>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -82,6 +93,23 @@
         // Global variables
         var book_data = null;       // Json data strucure
         var flight_table = null;    // DataTable instance
+        let perfChartMode = 'score'; // 'score' | 'physical'
+        let perfChartInstance = null;
+        let lastPerfData = null;
+
+        document.querySelectorAll('.chart-mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const mode = btn.dataset.mode;
+                if (mode === perfChartMode) return;
+                perfChartMode = mode;
+                document.querySelectorAll('.chart-mode-btn').forEach(b => {
+                    b.classList.toggle('active', b.dataset.mode === perfChartMode);
+                });
+                if (lastPerfData) {
+                    renderPerformanceChart(lastPerfData);
+                }
+            });
+        });
         
         // Init manual entry form visibility
         document.getElementById('manual_entry').style.visibility = 'hidden';
@@ -90,6 +118,7 @@
             // Reinit charts (for refresh)
             const all_charts = Chart.instances ? Object.values(Chart.instances) : [];
             all_charts.forEach(chart => chart.destroy());
+            perfChartInstance = null;
 
             // Ignore undefined elements when filtering from DataTables
             const cleanData = (data || []).filter(Boolean);
@@ -103,6 +132,11 @@
             const perfGains = [];
             const perfOverStart = [];
             const perfDistances = [];
+            const perfScoreMaintien = [];
+            const perfScoreThermique = [];
+            const perfScoreExtraction = [];
+            const perfScoreXc = [];
+            const perfScoreTotals = [];
             const perfMeta = [];
 
             // On parcourt les vols du plus ancien au plus récent pour l'axe temporel
@@ -159,14 +193,29 @@
 
                 // 5. Données du graphe de performance (uniquement vols avec trace GPS et hors glitch SIV)
                 if (vol.distance_total > 0 && !isSivGlitch) {
+                    const { score, glideIndex } = Flight.compute_score(vol);
+                    const roundedGain = Math.round(cleanGain);
+                    const roundedOverStart = Math.round(Number(vol.elevation_over_start) || 0);
+                    const distKm = +(vol.distance_total / 1000).toFixed(2);
+
                     perfLabels.push(`#${vol.nbr} (${vol.date})`);
-                    perfGains.push(Math.round(cleanGain));
-                    perfOverStart.push(Math.round(Number(vol.elevation_over_start) || 0));
-                    perfDistances.push(+(vol.distance_total / 1000).toFixed(2));
+                    perfGains.push(roundedGain);
+                    perfOverStart.push(roundedOverStart);
+                    perfDistances.push(distKm);
+                    perfScoreMaintien.push(score.maintien);
+                    perfScoreThermique.push(score.thermique);
+                    perfScoreExtraction.push(score.extraction);
+                    perfScoreXc.push(score.xc);
+                    perfScoreTotals.push(score.total);
                     perfMeta.push({
                         site: rawSite,
                         duration: vol.duration,
-                        glider: vol.gliderType || ''
+                        glider: vol.gliderType || '',
+                        score: score,
+                        glideIndex: glideIndex,
+                        gain: roundedGain,
+                        overStart: roundedOverStart,
+                        distance: distKm
                     });
                 }
             });
@@ -295,70 +344,215 @@
             });
 
             // =========================================================================
-            // GRAPHE 4 : Performance par vol (Gain Thermique D+ & Distance)
+            // GRAPHE 4 : Performance par vol (switch Score / Physique)
             // =========================================================================
-            new Chart(document.getElementById('distance_chart'), {
-                type: 'bar',
-                data: {
-                    labels: perfLabels,
-                    datasets: [
-                        {
-                            label: 'Gain thermique cumulé D+ (m)',
-                            data: perfGains,
-                            backgroundColor: 'rgba(239, 83, 80, 0.8)',
-                            yAxisID: 'yGain',
-                            order: 2
-                        },
-                        {
-                            label: 'Gain max / déco (m)',
-                            data: perfOverStart,
-                            backgroundColor: 'rgba(255, 167, 38, 0.85)',
-                            yAxisID: 'yGain',
-                            order: 2
-                        },
-                        {
-                            label: 'Distance parcourue (km)',
-                            data: perfDistances,
-                            type: 'line',
-                            borderColor: '#3e95cd',
-                            backgroundColor: '#3e95cd',
-                            borderWidth: 2,
-                            pointRadius: 2,
-                            tension: 0.2,
-                            yAxisID: 'yDist',
-                            order: 1
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    interaction: { mode: 'index', intersect: false },
-                    plugins: {
-                        title: { display: true, text: 'Performance Thermique (D+ cumulé, Plafond / Déco & Distance)' },
-                        tooltip: {
-                            callbacks: {
-                                afterBody: (items) => {
-                                    const m = perfMeta[items[0].dataIndex];
-                                    return `Site : ${m.site} | Durée : ${m.duration} (${m.glider})`;
+            const perfScoreTrend = perfScoreTotals.map((_, idx) => {
+                const start = Math.max(0, idx - 9);
+                let sum = 0;
+                for (let j = start; j <= idx; j++) sum += perfScoreTotals[j];
+                return +(sum / (idx - start + 1)).toFixed(1);
+            });
+
+            lastPerfData = {
+                labels: perfLabels,
+                gains: perfGains,
+                overStart: perfOverStart,
+                distances: perfDistances,
+                scoreMaintien: perfScoreMaintien,
+                scoreThermique: perfScoreThermique,
+                scoreExtraction: perfScoreExtraction,
+                scoreXc: perfScoreXc,
+                scoreTotals: perfScoreTotals,
+                scoreTrend: perfScoreTrend,
+                meta: perfMeta
+            };
+
+            renderPerformanceChart(lastPerfData);
+        }
+
+        function renderPerformanceChart(perf) {
+            if (perfChartInstance) {
+                perfChartInstance.destroy();
+                perfChartInstance = null;
+            }
+
+            const titleEl = document.getElementById('performance_chart_title');
+            const gridColor = 'rgba(148, 163, 184, 0.12)';
+            const tickColor = '#94a3b8';
+            const labelColor = '#cbd5e1';
+
+            if (perfChartMode === 'score') {
+                titleEl.textContent = 'Performance des vols — Score (0–100)';
+                perfChartInstance = new Chart(document.getElementById('distance_chart'), {
+                    type: 'bar',
+                    data: {
+                        labels: perf.labels,
+                        datasets: [
+                            {
+                                label: 'Maintien (/35)',
+                                data: perf.scoreMaintien,
+                                backgroundColor: 'rgba(56, 189, 248, 0.85)',
+                                stack: 'score',
+                                yAxisID: 'yScore',
+                                order: 2
+                            },
+                            {
+                                label: 'Thermique (/30)',
+                                data: perf.scoreThermique,
+                                backgroundColor: 'rgba(239, 68, 68, 0.85)',
+                                stack: 'score',
+                                yAxisID: 'yScore',
+                                order: 2
+                            },
+                            {
+                                label: 'Extraction (/20)',
+                                data: perf.scoreExtraction,
+                                backgroundColor: 'rgba(251, 146, 60, 0.9)',
+                                stack: 'score',
+                                yAxisID: 'yScore',
+                                order: 2
+                            },
+                            {
+                                label: 'XC (/15)',
+                                data: perf.scoreXc,
+                                backgroundColor: 'rgba(16, 185, 129, 0.9)',
+                                stack: 'score',
+                                yAxisID: 'yScore',
+                                order: 2
+                            },
+                            {
+                                label: 'Tendance (moy. 10 vols)',
+                                data: perf.scoreTrend,
+                                type: 'line',
+                                borderColor: '#e2e8f0',
+                                backgroundColor: '#e2e8f0',
+                                borderWidth: 2,
+                                borderDash: [5, 4],
+                                pointRadius: 0,
+                                pointHoverRadius: 4,
+                                tension: 0.35,
+                                yAxisID: 'yScore',
+                                order: 1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: {
+                                labels: { color: labelColor, boxWidth: 12, font: { size: 11 } }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    afterBody: (items) => {
+                                        const m = perf.meta[items[0].dataIndex];
+                                        return [
+                                            `Score : ${m.score.total}/100 · Glide ${m.glideIndex}x`,
+                                            `D+ : ${m.gain} m · Plafond : +${m.overStart} m · Dist : ${m.distance} km`,
+                                            `Site : ${m.site} · Durée : ${m.duration}${m.glider ? ` (${m.glider})` : ''}`
+                                        ];
+                                    }
                                 }
                             }
-                        }
-                    },
-                    scales: {
-                        yGain: {
-                            position: 'left',
-                            beginAtZero: true,
-                            title: { display: true, text: 'Gain d\'altitude (m)' }
                         },
-                        yDist: {
-                            position: 'right',
-                            beginAtZero: true,
-                            grid: { drawOnChartArea: false },
-                            title: { display: true, text: 'Distance trace (km)' }
+                        scales: {
+                            x: {
+                                stacked: true,
+                                ticks: { color: tickColor, maxRotation: 45 },
+                                grid: { color: gridColor }
+                            },
+                            yScore: {
+                                stacked: true,
+                                position: 'left',
+                                min: 0,
+                                max: 100,
+                                ticks: { color: tickColor },
+                                grid: { color: gridColor },
+                                title: { display: true, text: 'Score (0–100)', color: labelColor }
+                            }
                         }
                     }
-                }
-            });
+                });
+            } else {
+                titleEl.textContent = 'Performance Thermique — D+ cumulé, Plafond / Déco & Distance';
+                perfChartInstance = new Chart(document.getElementById('distance_chart'), {
+                    type: 'bar',
+                    data: {
+                        labels: perf.labels,
+                        datasets: [
+                            {
+                                label: 'Gain thermique cumulé D+ (m)',
+                                data: perf.gains,
+                                backgroundColor: 'rgba(239, 68, 68, 0.85)',
+                                yAxisID: 'yGain',
+                                order: 2
+                            },
+                            {
+                                label: 'Gain max / déco (m)',
+                                data: perf.overStart,
+                                backgroundColor: 'rgba(251, 146, 60, 0.9)',
+                                yAxisID: 'yGain',
+                                order: 2
+                            },
+                            {
+                                label: 'Distance parcourue (km)',
+                                data: perf.distances,
+                                type: 'line',
+                                borderColor: '#10b981',
+                                backgroundColor: '#10b981',
+                                borderWidth: 2,
+                                pointRadius: 2,
+                                tension: 0.2,
+                                yAxisID: 'yDist',
+                                order: 1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: {
+                                labels: { color: labelColor, boxWidth: 12, font: { size: 11 } }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    afterBody: (items) => {
+                                        const m = perf.meta[items[0].dataIndex];
+                                        return [
+                                            `Score : ${m.score.total}/100 · Glide ${m.glideIndex}x`,
+                                            `Site : ${m.site} · Durée : ${m.duration}${m.glider ? ` (${m.glider})` : ''}`
+                                        ];
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                ticks: { color: tickColor, maxRotation: 45 },
+                                grid: { color: gridColor }
+                            },
+                            yGain: {
+                                position: 'left',
+                                beginAtZero: true,
+                                ticks: { color: tickColor },
+                                grid: { color: gridColor },
+                                title: { display: true, text: 'Gain d\'altitude (m)', color: labelColor }
+                            },
+                            yDist: {
+                                position: 'right',
+                                beginAtZero: true,
+                                ticks: { color: tickColor },
+                                grid: { drawOnChartArea: false },
+                                title: { display: true, text: 'Distance trace (km)', color: labelColor }
+                            }
+                        }
+                    }
+                });
+            }
         }
 
         // Render compact flight score cell (Style B: badge + 4-color stacked bar + tooltip)
