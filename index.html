@@ -47,6 +47,7 @@
                 <th>Distance (m)</th>
                 <th>elevation gains</th>
                 <th>elevation over start</th>
+                <th>Score</th>
                 <th>Analyse</th>
                 <th>Monitor</th>
             </tr>
@@ -360,6 +361,39 @@
             });
         }
 
+        // Render compact flight score cell (Style B: badge + 4-color stacked bar + tooltip)
+        function renderScoreCell(vol) {
+            if (!vol || !vol.file_name) {
+                return `<span class="score-empty" title="Pas de trace GPS">—</span>`;
+            }
+            const { score, glideIndex } = Flight.compute_score(vol);
+            let tierClass = 'score-tier-low';
+            if (score.total >= 70) tierClass = 'score-tier-top';
+            else if (score.total >= 40) tierClass = 'score-tier-good';
+            else if (score.total >= 15) tierClass = 'score-tier-mid';
+
+            return `
+                <div class="score-widget" data-score="${score.total}">
+                    <div class="score-header">
+                        <span class="score-badge ${tierClass}">${score.total}</span>
+                    </div>
+                    <div class="score-bar">
+                        <span class="seg-maintien" style="width:${score.maintien}%"></span>
+                        <span class="seg-thermique" style="width:${score.thermique}%"></span>
+                        <span class="seg-extraction" style="width:${score.extraction}%"></span>
+                        <span class="seg-xc" style="width:${score.xc}%"></span>
+                    </div>
+                    <div class="score-tooltip">
+                        <div class="score-tooltip-title">Score : ${score.total}/100 · Glide ${glideIndex}x</div>
+                        <div class="score-tooltip-row"><span><span class="score-dot maintien"></span>Maintien</span><strong>${score.maintien}/35</strong></div>
+                        <div class="score-tooltip-row"><span><span class="score-dot thermique"></span>Thermique</span><strong>${score.thermique}/30</strong></div>
+                        <div class="score-tooltip-row"><span><span class="score-dot extraction"></span>Extraction</span><strong>${score.extraction}/20</strong></div>
+                        <div class="score-tooltip-row"><span><span class="score-dot xc"></span>XC</span><strong>${score.xc}/15</strong></div>
+                    </div>
+                </div>
+            `;
+        }
+
         // update_table
         function update_table(data) {
             const tbody = document.getElementById('table_body');
@@ -392,6 +426,7 @@
                     <td>${vol.distance_total.toFixed(1)}</td>
                     <td>${vol.elevation_total.toFixed(1)}</td>
                     <td>${vol.elevation_over_start.toFixed(1)}</td>
+                    <td>${renderScoreCell(vol)}</td>
                     <td>${vol.analyse}</td>
                     <td>${vol.monitor}</td>
                 `;
@@ -404,7 +439,18 @@
                 autoWidth: false,
                 columnDefs: [
                     { targets: 0, orderable: false },    // Disable sorting on checkbox column
-                    { targets: 9, width: '20%' },    // Analysis column (shifted)
+                    {
+                        targets: 9,                      // Score column (numeric sort via data-score)
+                        type: 'num',
+                        render: function(data, type) {
+                            if (type === 'sort' || type === 'type') {
+                                const m = String(data).match(/data-score="(\d+)"/);
+                                return m ? parseInt(m[1], 10) : -1;
+                            }
+                            return data;
+                        }
+                    },
+                    { targets: 10, width: '20%' },   // Analysis column (shifted by Score)
                     { targets: '_all', width: '1%' } // Default
                 ],
             });
@@ -433,6 +479,7 @@
                 flight.distance_total.toFixed(1),
                 flight.elevation_total.toFixed(1),
                 flight.elevation_over_start.toFixed(1),
+                renderScoreCell(flight),
                 flight.analyse,
                 flight.monitor
             ];
@@ -468,7 +515,6 @@
             flight.load_file(event.target.result, file_name);
             let active_flight = flight;
             active_flight.process_flight_info();
-            active_flight.process_flight_score();
 
             var new_flight_data = {};
             new_flight_data = active_flight.flight_info;
@@ -586,10 +632,16 @@
             const distanceColIndex = 6;             // Index of the "Distance" column (shifted)
             const elevationGainsColIndex = 7;       // Index of the "Elevation gains" column (shifted)
             const elevationOverStartColIndex = 8;   // Index of the "Elevation over start" column (shifted)
+            const scoreColIndex = 9;                // Index of the "Score" column
 
             function durationToSeconds(duration) {
                 const [h, m, s] = duration.split(':').map(Number);
                 return h * 3600 + m * 60 + s;
+            }
+
+            function parseScoreFromHtml(html) {
+                const m = String(html).match(/data-score="(\d+)"/);
+                return m ? parseInt(m[1], 10) : null;
             }
 
             var table = $('#flight_table').DataTable();
@@ -637,6 +689,17 @@
             var searchMaxElevationOverStart = Math.max.apply(null, searchElevationOverStart);
             var allMaxElevationOverStart = Math.max.apply(null, allElevationOverStart);
 
+            // Score highlight (only flights with GPS track / computed score)
+            var searchScores = table.column(scoreColIndex, { search: 'applied' }).data().toArray()
+                .map(parseScoreFromHtml)
+                .filter(s => s !== null);
+            var allScores = table.column(scoreColIndex, { search: 'none' }).data().toArray()
+                .map(parseScoreFromHtml)
+                .filter(s => s !== null);
+
+            var searchMaxScore = searchScores.length ? Math.max.apply(null, searchScores) : null;
+            var allMaxScore = allScores.length ? Math.max.apply(null, allScores) : null;
+
             // Add highlights to the cells
             table.rows({ search: 'applied' }).every(function() {
                 var $cell = $(this.node()).find('td').eq(durationColIndex);
@@ -673,6 +736,19 @@
                 }   
                 if (parseFloat(value) === allMaxElevationOverStart) {
                     $cell.append(' <span class="max-global-icon">🌍</span>');
+                }
+
+                $cell = $(this.node()).find('td').eq(scoreColIndex);
+                var $scoreWidget = $cell.find('.score-widget[data-score]');
+                if ($scoreWidget.length) {
+                    var scoreVal = parseInt($scoreWidget.attr('data-score'), 10);
+                    var $scoreHeader = $scoreWidget.find('.score-header');
+                    if (searchMaxScore !== null && scoreVal === searchMaxScore) {
+                        $scoreHeader.append(' <span class="max-search-icon">🏆</span>');
+                    }
+                    if (allMaxScore !== null && scoreVal === allMaxScore) {
+                        $scoreHeader.append(' <span class="max-global-icon">🌍</span>');
+                    }
                 }
             });
         }
