@@ -19,10 +19,8 @@ class Tabs extends HTMLElement {
             `;
 
         const flightTabBtn = `
-                    <button>
-                        <label id="my-file-selector" for="file-selector">📎 Add</label>
-                        <input type="file" id="file-selector" accept=".igc, .gpx" placeholder="Select a file">
-                    </button>
+                    <button type="button" id="my-file-selector">📎 Add</button>
+                    <input type="file" id="file-selector" accept=".igc, .gpx">
 
                     <button id="view_selected_button">👁️ View</button>
         `;
@@ -42,6 +40,12 @@ class Tabs extends HTMLElement {
         rightButtons += text_end;
         
         this.innerHTML = rightButtons;
+
+        const addBtn = this.querySelector('#my-file-selector');
+        const fileInput = this.querySelector('#file-selector');
+        if (addBtn && fileInput) {
+            addBtn.addEventListener('click', () => fileInput.click());
+        }
     }
 }
 customElements.define('app-tabs', Tabs);
