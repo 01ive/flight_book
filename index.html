@@ -10,8 +10,8 @@
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/gpxparser@3.0.8/dist/GPXParser.min.js"></script>
     <script src="supabase.js"></script>
-    <script src="bundle.js"></script>
     <script src="tabs.js"></script>
 </head>
 
@@ -47,6 +47,7 @@
                 <th>Distance (m)</th>
                 <th>elevation gains</th>
                 <th>elevation over start</th>
+                <th>Score</th>
                 <th>Analyse</th>
                 <th>Monitor</th>
             </tr>
@@ -66,11 +67,24 @@
             <canvas id="nb_flight_per_site"></canvas>
 
             <!-- Chart.js container -->
-            <canvas id="distance_chart"></canvas>
+            <div id="performance_chart_card">
+                <div id="performance_chart_header">
+                    <span id="performance_chart_title">Performance des vols — Score (0–100)</span>
+                    <div class="chart-mode-switch" role="group" aria-label="Mode du graphique">
+                        <button type="button" class="chart-mode-btn active" data-mode="score">Score</button>
+                        <button type="button" class="chart-mode-btn" data-mode="physical">Physique</button>
+                    </div>
+                </div>
+                <div id="performance_chart_canvas_wrap">
+                    <canvas id="distance_chart"></canvas>
+                </div>
+            </div>
         </div>
     </div>
 
-    <script>
+    <script type="module">
+        import { Flight } from '../igc_trace_analyser/flight.js';
+
         // Manage Supabase authentication
         supabaseAuth();
         // Get data from Supabase and read flight book
@@ -79,6 +93,23 @@
         // Global variables
         var book_data = null;       // Json data strucure
         var flight_table = null;    // DataTable instance
+        let perfChartMode = 'score'; // 'score' | 'physical'
+        let perfChartInstance = null;
+        let lastPerfData = null;
+
+        document.querySelectorAll('.chart-mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const mode = btn.dataset.mode;
+                if (mode === perfChartMode) return;
+                perfChartMode = mode;
+                document.querySelectorAll('.chart-mode-btn').forEach(b => {
+                    b.classList.toggle('active', b.dataset.mode === perfChartMode);
+                });
+                if (lastPerfData) {
+                    renderPerformanceChart(lastPerfData);
+                }
+            });
+        });
         
         // Init manual entry form visibility
         document.getElementById('manual_entry').style.visibility = 'hidden';
@@ -87,6 +118,7 @@
             // Reinit charts (for refresh)
             const all_charts = Chart.instances ? Object.values(Chart.instances) : [];
             all_charts.forEach(chart => chart.destroy());
+            perfChartInstance = null;
 
             // Ignore undefined elements when filtering from DataTables
             const cleanData = (data || []).filter(Boolean);
@@ -100,6 +132,11 @@
             const perfGains = [];
             const perfOverStart = [];
             const perfDistances = [];
+            const perfScoreMaintien = [];
+            const perfScoreThermique = [];
+            const perfScoreExtraction = [];
+            const perfScoreXc = [];
+            const perfScoreTotals = [];
             const perfMeta = [];
 
             // On parcourt les vols du plus ancien au plus récent pour l'axe temporel
@@ -156,14 +193,29 @@
 
                 // 5. Données du graphe de performance (uniquement vols avec trace GPS et hors glitch SIV)
                 if (vol.distance_total > 0 && !isSivGlitch) {
+                    const { score, glideIndex } = Flight.compute_score(vol);
+                    const roundedGain = Math.round(cleanGain);
+                    const roundedOverStart = Math.round(Number(vol.elevation_over_start) || 0);
+                    const distKm = +(vol.distance_total / 1000).toFixed(2);
+
                     perfLabels.push(`#${vol.nbr} (${vol.date})`);
-                    perfGains.push(Math.round(cleanGain));
-                    perfOverStart.push(Math.round(Number(vol.elevation_over_start) || 0));
-                    perfDistances.push(+(vol.distance_total / 1000).toFixed(2));
+                    perfGains.push(roundedGain);
+                    perfOverStart.push(roundedOverStart);
+                    perfDistances.push(distKm);
+                    perfScoreMaintien.push(score.maintien);
+                    perfScoreThermique.push(score.thermique);
+                    perfScoreExtraction.push(score.extraction);
+                    perfScoreXc.push(score.xc);
+                    perfScoreTotals.push(score.total);
                     perfMeta.push({
                         site: rawSite,
                         duration: vol.duration,
-                        glider: vol.gliderType || ''
+                        glider: vol.gliderType || '',
+                        score: score,
+                        glideIndex: glideIndex,
+                        gain: roundedGain,
+                        overStart: roundedOverStart,
+                        distance: distKm
                     });
                 }
             });
@@ -292,70 +344,248 @@
             });
 
             // =========================================================================
-            // GRAPHE 4 : Performance par vol (Gain Thermique D+ & Distance)
+            // GRAPHE 4 : Performance par vol (switch Score / Physique)
             // =========================================================================
-            new Chart(document.getElementById('distance_chart'), {
-                type: 'bar',
-                data: {
-                    labels: perfLabels,
-                    datasets: [
-                        {
-                            label: 'Gain thermique cumulé D+ (m)',
-                            data: perfGains,
-                            backgroundColor: 'rgba(239, 83, 80, 0.8)',
-                            yAxisID: 'yGain',
-                            order: 2
-                        },
-                        {
-                            label: 'Gain max / déco (m)',
-                            data: perfOverStart,
-                            backgroundColor: 'rgba(255, 167, 38, 0.85)',
-                            yAxisID: 'yGain',
-                            order: 2
-                        },
-                        {
-                            label: 'Distance parcourue (km)',
-                            data: perfDistances,
-                            type: 'line',
-                            borderColor: '#3e95cd',
-                            backgroundColor: '#3e95cd',
-                            borderWidth: 2,
-                            pointRadius: 2,
-                            tension: 0.2,
-                            yAxisID: 'yDist',
-                            order: 1
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    interaction: { mode: 'index', intersect: false },
-                    plugins: {
-                        title: { display: true, text: 'Performance Thermique (D+ cumulé, Plafond / Déco & Distance)' },
-                        tooltip: {
-                            callbacks: {
-                                afterBody: (items) => {
-                                    const m = perfMeta[items[0].dataIndex];
-                                    return `Site : ${m.site} | Durée : ${m.duration} (${m.glider})`;
+            const perfScoreTrend = perfScoreTotals.map((_, idx) => {
+                const start = Math.max(0, idx - 9);
+                let sum = 0;
+                for (let j = start; j <= idx; j++) sum += perfScoreTotals[j];
+                return +(sum / (idx - start + 1)).toFixed(1);
+            });
+
+            lastPerfData = {
+                labels: perfLabels,
+                gains: perfGains,
+                overStart: perfOverStart,
+                distances: perfDistances,
+                scoreMaintien: perfScoreMaintien,
+                scoreThermique: perfScoreThermique,
+                scoreExtraction: perfScoreExtraction,
+                scoreXc: perfScoreXc,
+                scoreTotals: perfScoreTotals,
+                scoreTrend: perfScoreTrend,
+                meta: perfMeta
+            };
+
+            renderPerformanceChart(lastPerfData);
+        }
+
+        function renderPerformanceChart(perf) {
+            if (perfChartInstance) {
+                perfChartInstance.destroy();
+                perfChartInstance = null;
+            }
+
+            const titleEl = document.getElementById('performance_chart_title');
+            const gridColor = 'rgba(148, 163, 184, 0.12)';
+            const tickColor = '#94a3b8';
+            const labelColor = '#cbd5e1';
+
+            if (perfChartMode === 'score') {
+                titleEl.textContent = 'Performance des vols — Score (0–100)';
+                perfChartInstance = new Chart(document.getElementById('distance_chart'), {
+                    type: 'bar',
+                    data: {
+                        labels: perf.labels,
+                        datasets: [
+                            {
+                                label: 'Maintien (/35)',
+                                data: perf.scoreMaintien,
+                                backgroundColor: 'rgba(56, 189, 248, 0.85)',
+                                stack: 'score',
+                                yAxisID: 'yScore',
+                                order: 2
+                            },
+                            {
+                                label: 'Thermique (/30)',
+                                data: perf.scoreThermique,
+                                backgroundColor: 'rgba(239, 68, 68, 0.85)',
+                                stack: 'score',
+                                yAxisID: 'yScore',
+                                order: 2
+                            },
+                            {
+                                label: 'Extraction (/20)',
+                                data: perf.scoreExtraction,
+                                backgroundColor: 'rgba(251, 146, 60, 0.9)',
+                                stack: 'score',
+                                yAxisID: 'yScore',
+                                order: 2
+                            },
+                            {
+                                label: 'XC (/15)',
+                                data: perf.scoreXc,
+                                backgroundColor: 'rgba(16, 185, 129, 0.9)',
+                                stack: 'score',
+                                yAxisID: 'yScore',
+                                order: 2
+                            },
+                            {
+                                label: 'Tendance (moy. 10 vols)',
+                                data: perf.scoreTrend,
+                                type: 'line',
+                                borderColor: '#e2e8f0',
+                                backgroundColor: '#e2e8f0',
+                                borderWidth: 2,
+                                borderDash: [5, 4],
+                                pointRadius: 0,
+                                pointHoverRadius: 4,
+                                tension: 0.35,
+                                yAxisID: 'yScore',
+                                order: 1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: {
+                                labels: { color: labelColor, boxWidth: 12, font: { size: 11 } }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    afterBody: (items) => {
+                                        const m = perf.meta[items[0].dataIndex];
+                                        return [
+                                            `Score : ${m.score.total}/100 · Glide ${m.glideIndex}x`,
+                                            `D+ : ${m.gain} m · Plafond : +${m.overStart} m · Dist : ${m.distance} km`,
+                                            `Site : ${m.site} · Durée : ${m.duration}${m.glider ? ` (${m.glider})` : ''}`
+                                        ];
+                                    }
                                 }
                             }
-                        }
-                    },
-                    scales: {
-                        yGain: {
-                            position: 'left',
-                            beginAtZero: true,
-                            title: { display: true, text: 'Gain d\'altitude (m)' }
                         },
-                        yDist: {
-                            position: 'right',
-                            beginAtZero: true,
-                            grid: { drawOnChartArea: false },
-                            title: { display: true, text: 'Distance trace (km)' }
+                        scales: {
+                            x: {
+                                stacked: true,
+                                ticks: { color: tickColor, maxRotation: 45 },
+                                grid: { color: gridColor }
+                            },
+                            yScore: {
+                                stacked: true,
+                                position: 'left',
+                                min: 0,
+                                max: 100,
+                                ticks: { color: tickColor },
+                                grid: { color: gridColor },
+                                title: { display: true, text: 'Score (0–100)', color: labelColor }
+                            }
                         }
                     }
-                }
-            });
+                });
+            } else {
+                titleEl.textContent = 'Performance Thermique — D+ cumulé, Plafond / Déco & Distance';
+                perfChartInstance = new Chart(document.getElementById('distance_chart'), {
+                    type: 'bar',
+                    data: {
+                        labels: perf.labels,
+                        datasets: [
+                            {
+                                label: 'Gain thermique cumulé D+ (m)',
+                                data: perf.gains,
+                                backgroundColor: 'rgba(239, 68, 68, 0.85)',
+                                yAxisID: 'yGain',
+                                order: 2
+                            },
+                            {
+                                label: 'Gain max / déco (m)',
+                                data: perf.overStart,
+                                backgroundColor: 'rgba(251, 146, 60, 0.9)',
+                                yAxisID: 'yGain',
+                                order: 2
+                            },
+                            {
+                                label: 'Distance parcourue (km)',
+                                data: perf.distances,
+                                type: 'line',
+                                borderColor: '#10b981',
+                                backgroundColor: '#10b981',
+                                borderWidth: 2,
+                                pointRadius: 2,
+                                tension: 0.2,
+                                yAxisID: 'yDist',
+                                order: 1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: {
+                                labels: { color: labelColor, boxWidth: 12, font: { size: 11 } }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    afterBody: (items) => {
+                                        const m = perf.meta[items[0].dataIndex];
+                                        return [
+                                            `Score : ${m.score.total}/100 · Glide ${m.glideIndex}x`,
+                                            `Site : ${m.site} · Durée : ${m.duration}${m.glider ? ` (${m.glider})` : ''}`
+                                        ];
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                ticks: { color: tickColor, maxRotation: 45 },
+                                grid: { color: gridColor }
+                            },
+                            yGain: {
+                                position: 'left',
+                                beginAtZero: true,
+                                ticks: { color: tickColor },
+                                grid: { color: gridColor },
+                                title: { display: true, text: 'Gain d\'altitude (m)', color: labelColor }
+                            },
+                            yDist: {
+                                position: 'right',
+                                beginAtZero: true,
+                                ticks: { color: tickColor },
+                                grid: { drawOnChartArea: false },
+                                title: { display: true, text: 'Distance trace (km)', color: labelColor }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        // Render compact flight score cell (Style B: badge + 4-color stacked bar + tooltip)
+        function renderScoreCell(vol) {
+            if (!vol || !vol.file_name) {
+                return `<span class="score-empty" title="Pas de trace GPS">—</span>`;
+            }
+            const { score, glideIndex } = Flight.compute_score(vol);
+            let tierClass = 'score-tier-low';
+            if (score.total >= 70) tierClass = 'score-tier-top';
+            else if (score.total >= 40) tierClass = 'score-tier-good';
+            else if (score.total >= 15) tierClass = 'score-tier-mid';
+
+            return `
+                <div class="score-widget" data-score="${score.total}">
+                    <div class="score-header">
+                        <span class="score-badge ${tierClass}">${score.total}</span>
+                    </div>
+                    <div class="score-bar">
+                        <span class="seg-maintien" style="width:${score.maintien}%"></span>
+                        <span class="seg-thermique" style="width:${score.thermique}%"></span>
+                        <span class="seg-extraction" style="width:${score.extraction}%"></span>
+                        <span class="seg-xc" style="width:${score.xc}%"></span>
+                    </div>
+                    <div class="score-tooltip">
+                        <div class="score-tooltip-title">Score : ${score.total}/100 · Glide ${glideIndex}x</div>
+                        <div class="score-tooltip-row"><span><span class="score-dot maintien"></span>Maintien</span><strong>${score.maintien}/35</strong></div>
+                        <div class="score-tooltip-row"><span><span class="score-dot thermique"></span>Thermique</span><strong>${score.thermique}/30</strong></div>
+                        <div class="score-tooltip-row"><span><span class="score-dot extraction"></span>Extraction</span><strong>${score.extraction}/20</strong></div>
+                        <div class="score-tooltip-row"><span><span class="score-dot xc"></span>XC</span><strong>${score.xc}/15</strong></div>
+                    </div>
+                </div>
+            `;
         }
 
         // update_table
@@ -390,6 +620,7 @@
                     <td>${vol.distance_total.toFixed(1)}</td>
                     <td>${vol.elevation_total.toFixed(1)}</td>
                     <td>${vol.elevation_over_start.toFixed(1)}</td>
+                    <td>${renderScoreCell(vol)}</td>
                     <td>${vol.analyse}</td>
                     <td>${vol.monitor}</td>
                 `;
@@ -402,7 +633,18 @@
                 autoWidth: false,
                 columnDefs: [
                     { targets: 0, orderable: false },    // Disable sorting on checkbox column
-                    { targets: 9, width: '20%' },    // Analysis column (shifted)
+                    {
+                        targets: 9,                      // Score column (numeric sort via data-score)
+                        type: 'num',
+                        render: function(data, type) {
+                            if (type === 'sort' || type === 'type') {
+                                const m = String(data).match(/data-score="(\d+)"/);
+                                return m ? parseInt(m[1], 10) : -1;
+                            }
+                            return data;
+                        }
+                    },
+                    { targets: 10, width: '20%' },   // Analysis column (shifted by Score)
                     { targets: '_all', width: '1%' } // Default
                 ],
             });
@@ -431,6 +673,7 @@
                 flight.distance_total.toFixed(1),
                 flight.elevation_total.toFixed(1),
                 flight.elevation_over_start.toFixed(1),
+                renderScoreCell(flight),
                 flight.analyse,
                 flight.monitor
             ];
@@ -464,7 +707,7 @@
         file_reader.addEventListener('load', (event) => {
             let flight = new Flight("flight");
             flight.load_file(event.target.result, file_name);
-            active_flight = flight;
+            let active_flight = flight;
             active_flight.process_flight_info();
 
             var new_flight_data = {};
@@ -476,7 +719,7 @@
             new_flight_data.monitor = "None";
             let comments = active_flight.comment.split('\n');
 
-            for(line in comments) {
+            for(let line in comments) {
                 if (comments[line].search("site:") >= 0) {
                     new_flight_data.site = comments[line].replace("site:", "").trim();
                 }
@@ -514,7 +757,7 @@
         document.getElementById('addRowForm').addEventListener('submit', function (e) {
             e.preventDefault();
 
-            new_flight_data = {};
+            const new_flight_data = {};
 
             new_flight_data.date = document.getElementById('date_in').value;
             new_flight_data.site = document.getElementById('site_in').value;
@@ -583,10 +826,16 @@
             const distanceColIndex = 6;             // Index of the "Distance" column (shifted)
             const elevationGainsColIndex = 7;       // Index of the "Elevation gains" column (shifted)
             const elevationOverStartColIndex = 8;   // Index of the "Elevation over start" column (shifted)
+            const scoreColIndex = 9;                // Index of the "Score" column
 
             function durationToSeconds(duration) {
                 const [h, m, s] = duration.split(':').map(Number);
                 return h * 3600 + m * 60 + s;
+            }
+
+            function parseScoreFromHtml(html) {
+                const m = String(html).match(/data-score="(\d+)"/);
+                return m ? parseInt(m[1], 10) : null;
             }
 
             var table = $('#flight_table').DataTable();
@@ -634,6 +883,17 @@
             var searchMaxElevationOverStart = Math.max.apply(null, searchElevationOverStart);
             var allMaxElevationOverStart = Math.max.apply(null, allElevationOverStart);
 
+            // Score highlight (only flights with GPS track / computed score)
+            var searchScores = table.column(scoreColIndex, { search: 'applied' }).data().toArray()
+                .map(parseScoreFromHtml)
+                .filter(s => s !== null);
+            var allScores = table.column(scoreColIndex, { search: 'none' }).data().toArray()
+                .map(parseScoreFromHtml)
+                .filter(s => s !== null);
+
+            var searchMaxScore = searchScores.length ? Math.max.apply(null, searchScores) : null;
+            var allMaxScore = allScores.length ? Math.max.apply(null, allScores) : null;
+
             // Add highlights to the cells
             table.rows({ search: 'applied' }).every(function() {
                 var $cell = $(this.node()).find('td').eq(durationColIndex);
@@ -670,6 +930,19 @@
                 }   
                 if (parseFloat(value) === allMaxElevationOverStart) {
                     $cell.append(' <span class="max-global-icon">🌍</span>');
+                }
+
+                $cell = $(this.node()).find('td').eq(scoreColIndex);
+                var $scoreWidget = $cell.find('.score-widget[data-score]');
+                if ($scoreWidget.length) {
+                    var scoreVal = parseInt($scoreWidget.attr('data-score'), 10);
+                    var $scoreHeader = $scoreWidget.find('.score-header');
+                    if (searchMaxScore !== null && scoreVal === searchMaxScore) {
+                        $scoreHeader.append(' <span class="max-search-icon">🏆</span>');
+                    }
+                    if (allMaxScore !== null && scoreVal === allMaxScore) {
+                        $scoreHeader.append(' <span class="max-global-icon">🌍</span>');
+                    }
                 }
             });
         }
