@@ -10,8 +10,8 @@
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/gpxparser@3.0.8/dist/GPXParser.min.js"></script>
     <script src="supabase.js"></script>
-    <script src="bundle.js"></script>
     <script src="tabs.js"></script>
 </head>
 
@@ -70,7 +70,9 @@
         </div>
     </div>
 
-    <script>
+    <script type="module">
+        import { Flight } from '../igc_trace_analyser/flight.js';
+
         // Manage Supabase authentication
         supabaseAuth();
         // Get data from Supabase and read flight book
@@ -464,7 +466,7 @@
         file_reader.addEventListener('load', (event) => {
             let flight = new Flight("flight");
             flight.load_file(event.target.result, file_name);
-            active_flight = flight;
+            let active_flight = flight;
             active_flight.process_flight_info();
             active_flight.process_flight_score();
 
@@ -477,7 +479,7 @@
             new_flight_data.monitor = "None";
             let comments = active_flight.comment.split('\n');
 
-            for(line in comments) {
+            for(let line in comments) {
                 if (comments[line].search("site:") >= 0) {
                     new_flight_data.site = comments[line].replace("site:", "").trim();
                 }
@@ -515,7 +517,7 @@
         document.getElementById('addRowForm').addEventListener('submit', function (e) {
             e.preventDefault();
 
-            new_flight_data = {};
+            const new_flight_data = {};
 
             new_flight_data.date = document.getElementById('date_in').value;
             new_flight_data.site = document.getElementById('site_in').value;

@@ -55,7 +55,6 @@ flight_book/
 ├── ground.html               # 📍 Sites management
 ├── stats.html                # 📊 Statistics
 ├── supabase.js               # ☁️ Supabase client
-├── bundle.js                 # 📦 Compiled JavaScript assets
 └── LICENSE                   # ⚖️ Project license
 ```
 
