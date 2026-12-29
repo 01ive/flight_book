@@ -110,6 +110,10 @@ a:hover {
     border: 1px solid rgba(251, 146, 60, 0.4);
 }
 
+#pwa-sync-btn {
+    display: none;
+}
+
 #pwa-sync-btn.syncing {
     color: var(--accent-blue);
     border-color: rgba(56, 189, 248, 0.5);

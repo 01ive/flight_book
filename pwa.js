@@ -6,6 +6,13 @@
     let deferredInstallPrompt = null;
     let isSyncing = false;
 
+    function isStandaloneApp() {
+        return (
+            window.matchMedia('(display-mode: standalone)').matches ||
+            window.navigator.standalone === true
+        );
+    }
+
     function updateOfflineBadge() {
         const badge = document.getElementById('pwa-offline-badge');
         if (!badge) return;
@@ -178,20 +185,32 @@
         if (installBtn) {
             installBtn.style.display = 'none';
         }
+        const syncBtn = document.getElementById('pwa-sync-btn');
+        if (syncBtn) {
+            syncBtn.style.display = 'inline-block';
+        }
         // Trigger full offline track sync right upon PWA installation
         syncAllOfflineData();
     });
 
     window.addEventListener('online', () => {
         updateOfflineBadge();
-        syncAllOfflineData();
+        if (isStandaloneApp()) {
+            syncAllOfflineData();
+        }
     });
     window.addEventListener('offline', updateOfflineBadge);
 
     window.addEventListener('DOMContentLoaded', () => {
         setupButtons();
         updateOfflineBadge();
-        refreshCachedCountDisplay();
+        const syncBtn = document.getElementById('pwa-sync-btn');
+        if (syncBtn) {
+            syncBtn.style.display = isStandaloneApp() ? 'inline-block' : 'none';
+        }
+        if (isStandaloneApp()) {
+            refreshCachedCountDisplay();
+        }
     });
 
     if ('serviceWorker' in navigator) {
@@ -220,10 +239,12 @@
                     })
             ]);
 
-            // Start incremental background sync of tables & all IGC tracks shortly after load
-            setTimeout(() => {
-                syncAllOfflineData();
-            }, 600);
+            // Only pre-download all IGC tracks when running as the installed PWA
+            if (isStandaloneApp()) {
+                setTimeout(() => {
+                    syncAllOfflineData();
+                }, 600);
+            }
         });
     }
 })();
