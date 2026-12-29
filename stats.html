@@ -3,7 +3,11 @@
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f172a">
     <title>Stats - Events</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
     <link rel="stylesheet" href="styles.css">
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
@@ -12,6 +16,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="supabase.js"></script>
     <script src="tabs.js"></script>
+    <script src="pwa.js" defer></script>
 </head>
 
 <body>
@@ -139,22 +144,16 @@
                     return parseFloat(d) || 0;
                 }
 
-                // Load book.json and ground.json and compute totals per category
+                // Load flights and ground (Supabase or local fallback) and compute totals per category
                 Promise.all([
-                    supabaseClient.from(supabaseTableFlightsName).select('*'),
-                    supabaseClient.from(supabaseTableGroundName).select('*')
-                ]).then(([flightsResponse, groundResponse]) => {
+                    loadTableFromSupabase(supabaseTableFlightsName),
+                    loadTableFromSupabase(supabaseTableGroundName)
+                ]).then(([bookData, groundData]) => {
 
                     // Destroy previous charts
                     const all_charts = Chart.instances ? Object.values(Chart.instances) : [];
                     all_charts.forEach(chart => chart.destroy());
 
-                    // Vérification des erreurs éventuelles
-                    if (flightsResponse.error) console.error('Erreur vols:', flightsResponse.error);
-                    if (groundResponse.error) console.error('Erreur gonflage:', groundResponse.error);
-
-                    const bookData = flightsResponse.data;
-                    const groundData = groundResponse.data;
                     const flightHours = [];
                     const groundHours = [];
 
