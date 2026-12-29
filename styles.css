@@ -82,8 +82,44 @@ a:hover {
 .right_button {
     margin-left: auto;
     display: flex;
+    align-items: center;
     gap: 8px;
     padding-bottom: 8px;
+}
+
+#pwa-install-btn {
+    display: none;
+    background-color: rgba(56, 189, 248, 0.16);
+    color: var(--accent-blue);
+    border-color: rgba(56, 189, 248, 0.45);
+}
+
+#pwa-install-btn:hover {
+    background-color: rgba(56, 189, 248, 0.28);
+}
+
+#pwa-offline-badge {
+    display: none;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fb923c;
+    background-color: rgba(251, 146, 60, 0.14);
+    border: 1px solid rgba(251, 146, 60, 0.4);
+}
+
+#pwa-sync-btn.syncing {
+    color: var(--accent-blue);
+    border-color: rgba(56, 189, 248, 0.5);
+    background-color: rgba(56, 189, 248, 0.14);
+}
+
+#pwa-sync-btn.synced {
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.4);
+    background-color: rgba(16, 185, 129, 0.12);
 }
 
 /* Boutons standards */

@@ -13,6 +13,9 @@ class Tabs extends HTMLElement {
                 <div class="right_button">
         `;
         const text_end = `
+                    <span id="pwa-offline-badge" title="Mode hors-ligne actif">📡 Offline</span>
+                    <button type="button" id="pwa-sync-btn" title="Synchroniser toutes les traces IGC hors-ligne">📦 Sync</button>
+                    <button type="button" id="pwa-install-btn" title="Installer Flight Book comme application">📲 Install</button>
                     <button id="auth-status-btn">🔐 Login</button>
                 </div>
             </div>
