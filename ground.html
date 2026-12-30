@@ -227,6 +227,7 @@
 
             // Create DataTables
             flight_table = $('#flight_table').DataTable({
+                dom: 'lf<"table-scroll"t>ip',
                 order: [[0, 'dec']],  // Order on first column, decrease
                 autoWidth: false,
                 columnDefs: [

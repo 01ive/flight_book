@@ -271,6 +271,7 @@
 
             // Create DataTables
             stats_table = $('#stats_table').DataTable({
+                dom: 'lf<"table-scroll"t>ip',
                 order: [[0, 'desc']],
                 autoWidth: false,
                 columnDefs: [
