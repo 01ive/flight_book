@@ -117,6 +117,8 @@ async function saveTrackToSupabase(fileBlob, active_flight) {
         comments = comments.join('\n');
         active_flight.analyse = comments.replace(/site:.*\n?/, '').replace(/monitor:.*\n?/, '').trim();
         delete active_flight.comment;
+        delete active_flight.score;
+        delete active_flight.glideIndex;
 
         // 2. Envoyer les données à Supabase 
         const { data, error } = await supabaseClient
